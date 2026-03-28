@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Графік роботи працівників</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class'
+        }
+    </script>
+    <style>
+        /* Base Variables for Theming */
+        :root {
+            --bg-color: #f8fafc;
+            --card-bg-color: #ffffff;
+            --text-color: #1e293b;
+            --text-muted-color: #64748b;
+            --item-bg-color: #f1f5f9;
+            --border-color: #e2e8f0;
+            --active-btn-bg: #10b981;
+        }
+
+        .dark {
+            --bg-color: #1e293b;
+            --card-bg-color: #334155;
+            --text-color: #f1f5f9;
+            --text-muted-color: #94a3b8;
+            --item-bg-color: #475569;
+            --border-color: #475569;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            -webkit-tap-highlight-color: transparent;
+            padding-bottom: 5rem;
+            transition: background-color 0.3s ease, color 0.3s ease;
+        }
+        
+        .card { background-color: var(--card-bg-color); }
+        .text-muted { color: var(--text-muted-color); }
+
+        select {
+            background-color: var(--item-bg-color);
+            color: var(--text-color);
+            border: 1px solid var(--border-color);
+            appearance: none;
+            background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+            background-repeat: no-repeat;
+            background-position: right 1rem center;
+            background-size: 1em;
+        }
+
+        .shift-card {
+            background-color: var(--card-bg-color);
+            border: 1px solid var(--border-color);
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+        .shift-card:active {
+            transform: scale(0.98);
+        }
+
+        /* Status colors */
+        .status-work { border-left: 4px solid #10b981; } 
+        .status-rest { border-left: 4px solid #cbd5e1; } /* Slate-300 для вихідних */
+        .status-sick { border-left: 4px solid #06b6d4; } 
+        .status-vacation { border-left: 4px solid #facc15; } 
+        .status-today { 
+            border: 2px solid #10b981; 
+            box-shadow: 0 4px 6px -1px rgba(16, 185, 129, 0.2);
+        }
+
+        .loader {
+            border: 3px solid var(--item-bg-color);
+            border-bottom-color: var(--active-btn-bg);
+            border-radius: 50%;
+            display: inline-block;
+            box-sizing: border-box;
+            animation: rotation 1s linear infinite;
+        }
+        @keyframes rotation {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .network-status {
+            font-size: 0.75rem;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            background: rgba(255,255,255,0.8);
+            padding: 4px 10px;
+            border-radius: 12px;
+            backdrop-filter: blur(2px);
+        }
+        .dark .network-status { background: rgba(0,0,0,0.3); }
+        .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #ccc; }
+        .status-dot.online { background: #10b981; }
+        .status-dot.syncing { background: #f59e0b; animation: pulse 1s infinite; }
+        .status-dot.error { background: #ef4444; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
+
+        /* Таблиця для загального графіку */
+        .table-responsive { overflow-x: auto; -webkit-overflow-scrolling: touch; max-height: calc(100vh - 200px); overflow-y: auto; background-color: var(--card-bg-color); border-radius: 0.75rem; border: 1px solid var(--border-color); }
+        .schedule-table { border-collapse: separate; border-spacing: 0; min-width: 100%; }
+        .schedule-table th, .schedule-table td { border-bottom: 1px solid var(--border-color); border-right: 1px solid var(--border-color); padding: 4px; white-space: nowrap; text-align: center; vertical-align: middle; }
+        .schedule-table th { background-color: var(--item-bg-color); color: var(--text-color); position: sticky; top: 0; z-index: 10; font-size: 0.7rem; }
+        .schedule-table thead { position: sticky; top: 0; z-index: 20; }
+        .schedule-table .sticky-col-1 { position: sticky; left: 0; background-color: var(--card-bg-color); z-index: 15; min-width: 130px; max-width: 160px; text-align: left; white-space: normal; box-shadow: 2px 0 4px -2px rgba(0,0,0,0.1); border-right: 2px solid var(--border-color); }
+        .schedule-table thead .sticky-col-1 { z-index: 25; background-color: var(--item-bg-color); }
+        .schedule-table td { font-size: 0.8rem; }
+        .schedule-table tr:last-child td { border-bottom: none; }
+        .schedule-table tr td:last-child, .schedule-table tr th:last-child { border-right: none; }
+        
+        /* Гарантований колір для вихідних у таблиці (перебиває будь-які інші стилі) */
+        .schedule-table th.weekend-col, .schedule-table td.weekend-col { background-color: #fef2f2 !important; }
+        .dark .schedule-table th.weekend-col, .dark .schedule-table td.weekend-col { background-color: rgba(127, 29, 29, 0.15) !important; border-color: rgba(153, 27, 27, 0.3) !important; }
+        
+        .role-text { transition: all 0.3s ease; }
+    </style>
+</head>
+<body class="bg-slate-50 font-sans">
+
+    <div id="appContainer" class="container mx-auto max-w-lg p-4 sm:p-6 relative transition-all duration-300">
+        
+        <!-- Header -->
+        <header class="relative flex justify-between items-start mb-6">
+             <div class="text-left">
+                <button id="refreshBtn" class="inline-block p-2 -ml-2 rounded-full text-muted transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500 hover:bg-gray-200 dark:hover:bg-slate-700" title="Оновити дані">
+                    <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                </button>
+            </div>
+
+            <img src="https://foodline-production.com/wp-content/uploads/2021/10/3752781497_3752781497.webp" alt="Logo" class="w-20 h-auto mx-auto rounded-lg shadow-sm">
+
+            <div class="flex flex-col items-end">
+                <button id="themeToggle" class="p-2 -mr-2 rounded-full text-muted transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500 hover:bg-gray-200 dark:hover:bg-slate-700" title="Темна/Світла тема">
+                    <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+                </button>
+            </div>
+        </header>
+
+        <div class="text-center mb-6">
+            <h1 class="text-2xl font-bold">Мій графік роботи</h1>
+            <p class="text-muted text-sm mt-1">Оновлюється автоматично</p>
+        </div>
+
+        <div class="flex p-1 bg-gray-200 dark:bg-slate-700 rounded-lg mb-4">
+            <button id="tabPersonal" class="flex-1 py-2 text-sm font-bold rounded-md bg-white dark:bg-slate-600 shadow text-emerald-700 dark:text-emerald-400 transition-all">Особистий</button>
+            <button id="tabFull" class="flex-1 py-2 text-sm font-bold rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-all">Вся таблиця</button>
+        </div>
+
+        <!-- Особистий графік -->
+        <div id="personalView">
+            <div class="mb-6 card p-4 rounded-2xl shadow-sm border border-gray-100 dark:border-slate-700">
+                <label for="employeeSelect" class="block text-sm font-bold mb-2 text-emerald-700 dark:text-emerald-400">Оберіть прізвище:</label>
+                <select id="employeeSelect" class="block w-full p-3 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-lg shadow-inner cursor-pointer transition-colors">
+                    <option value="">Завантаження списку...</option>
+                </select>
+            </div>
+
+            <main id="scheduleContainer" class="space-y-3 relative min-h-[200px]">
+                <div id="loadingState" class="absolute inset-0 flex flex-col items-center justify-center pt-10">
+                    <span class="loader w-10 h-10 mb-3"></span>
+                    <p class="text-muted text-sm font-medium mt-2">Отримання даних...</p>
+                </div>
+                
+                <div id="scheduleList"></div>
+                
+                <div id="emptyState" class="hidden text-center py-10 card rounded-2xl border border-dashed border-gray-300 dark:border-slate-600">
+                    <svg class="w-12 h-12 mx-auto text-gray-400 mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                    </svg>
+                    <p class="text-muted font-medium">Оберіть працівника, щоб побачити графік</p>
+                </div>
+            </main>
+        </div>
+
+        <!-- Загальний графік (Вся таблиця) -->
+        <div id="fullTableView" class="hidden">
+            <div id="fullTableContainer" class="table-responsive shadow-sm"></div>
+        </div>
+    </div>
+
+    <!-- Footer Status -->
+    <div class="fixed bottom-0 left-0 right-0 card p-3 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] flex items-center justify-between z-40 border-t border-gray-200 dark:border-slate-700">
+        <div class="text-xs text-muted font-medium" id="lastUpdatedText">Оновлено: --:--</div>
+        <div class="network-status shadow-sm border border-gray-200 dark:border-slate-600">
+            <span class="status-dot online" id="statusDot"></span>
+            <span id="statusText" class="font-medium">Очікування...</span>
+        </div>
+    </div>
+
+    <script>
+        // --- CONFIGURATION ---
+        const SHEET_ID = '1uL5lkZGPk8klJku5dX-eh075aZhFSUTeyIdDHLAQuKg';
+        const GID = '1059711521';
+        const CSV_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&gid=${GID}`;
+        
+        const UPDATE_INTERVAL_MS = 5 * 60 * 1000;
+        const STORAGE_KEY = 'foodline_selected_employee_v4';
+        const THEME_KEY = 'foodline_schedule_theme';
+
+        const employeeSelect = document.getElementById('employeeSelect');
+        const scheduleList = document.getElementById('scheduleList');
+        const loadingState = document.getElementById('loadingState');
+        const emptyState = document.getElementById('emptyState');
+        const statusDot = document.getElementById('statusDot');
+        const statusText = document.getElementById('statusText');
+        const lastUpdatedText = document.getElementById('lastUpdatedText');
+
+        let rawScheduleData = [];
+        let employeesData = []; 
+        let daysMetadata = [];  
+        let dateGroups = [];    
+        
+        let structure = {
+            dateRow: -1, weekRow: -1, periodRow: -1, firstEmployeeRow: -1, dataStartCol: -1, nameCol: 0, roleCol: 1
+        };
+
+        function parseCSV(str) {
+            const arr = [];
+            let quote = false, row = 0, col = 0;
+            for (let c = 0; c < str.length; c++) {
+                let cc = str[c], nc = str[c+1];
+                arr[row] = arr[row] || [];
+                arr[row][col] = arr[row][col] || '';
+                if (cc === '"' && quote && nc === '"') { arr[row][col] += cc; ++c; continue; }
+                if (cc === '"') { quote = !quote; continue; }
+                if (cc === ',' && !quote) { ++col; continue; }
+                if (cc === '\r' && nc === '\n' && !quote) { ++row; col = 0; ++c; continue; }
+                if (cc === '\n' && !quote) { ++row; col = 0; continue; }
+                if (cc === '\r' && !quote) { ++row; col = 0; continue; }
+                arr[row][col] += cc;
+            }
+            return arr;
+        }
+
+        // --- УЛЬТРА-СТІЙКИЙ АНАЛІЗ ТАБЛИЦІ ---
+        function analyzeTableStructure() {
+            if (!rawScheduleData || rawScheduleData.length === 0) return;
+            
+            structure.dateRow = -1;
+            structure.periodRow = -1;
+            structure.dataStartCol = -1;
+
+            // 1. Пошук рядка з Датами (скануємо 30 рядків)
+            for (let r = 0; r < Math.min(30, rawScheduleData.length); r++) {
+                if (!rawScheduleData[r]) continue;
+                let dateCount = 0;
+                let firstDateCol = -1;
+                for (let c = 0; c < rawScheduleData[r].length; c++) {
+                    let val = (rawScheduleData[r][c] || '').trim();
+                    // Шукаємо формати: "1/3", "01.03", "1 березня"
+                    if (/^'?\d{1,2}[\/\.]\d{1,2}/.test(val) || /^\d{1,2}\s+[а-яА-ЯіІїЇєЄ]+/.test(val)) {
+                        dateCount++;
+                        if (firstDateCol === -1) firstDateCol = c;
+                    }
+                }
+                if (dateCount >= 2) {
+                    structure.dateRow = r;
+                    structure.dataStartCol = firstDateCol;
+                    break;
+                }
+            }
+
+            // 2. Пошук рядка "День/Ніч"
+            if (structure.dateRow !== -1) {
+                for (let r = structure.dateRow + 1; r <= structure.dateRow + 4; r++) {
+                    if (!rawScheduleData[r]) continue;
+                    let rowStr = rawScheduleData[r].join('|').toLowerCase();
+                    if (rowStr.includes('день') || rowStr.includes('ніч')) {
+                        structure.periodRow = r;
+                        structure.weekRow = r - 1;
+                        structure.firstEmployeeRow = r + 1;
+                        break;
+                    }
+                }
+                // Якщо не знайшли, ставимо запасний варіант
+                if (structure.periodRow === -1) {
+                    structure.weekRow = structure.dateRow + 1;
+                    structure.periodRow = structure.dateRow + 1;
+                    structure.firstEmployeeRow = structure.dateRow + 2;
+                }
+            } else {
+                // Якщо дати не знайдено (дуже рідкісний випадок), просто шукаємо День/Ніч
+                for (let r = 0; r < Math.min(30, rawScheduleData.length); r++) {
+                    if (!rawScheduleData[r]) continue;
+                    let rowStr = rawScheduleData[r].join('|').toLowerCase();
+                    if (rowStr.includes('день') && rowStr.includes('ніч')) {
+                        structure.periodRow = r;
+                        structure.weekRow = Math.max(0, r - 1);
+                        structure.dateRow = Math.max(0, r - 2);
+                        structure.firstEmployeeRow = r + 1;
+                        for (let c = 0; c < rawScheduleData[r].length; c++) {
+                            let val = (rawScheduleData[r][c] || '').trim().toLowerCase();
+                            if (val === 'день' || val === 'ніч') {
+                                structure.dataStartCol = c;
+                                break;
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+
+            // 3. Визначення колонки з іменами
+            if (structure.dataStartCol > 0) {
+                let bestNameCol = 0;
+                let maxNames = 0;
+                for (let c = 0; c < structure.dataStartCol; c++) {
+                    let nameCount = 0;
+                    let startR = structure.firstEmployeeRow !== -1 ? structure.firstEmployeeRow : 4;
+                    for (let r = startR; r < Math.min(startR + 20, rawScheduleData.length); r++) {
+                        let val = (rawScheduleData[r]?.[c] || '').trim();
+                        if (val.length > 5 && val.includes(' ') && !/\d/.test(val)) nameCount++;
+                    }
+                    if (nameCount > maxNames) {
+                        maxNames = nameCount;
+                        bestNameCol = c;
+                    }
+                }
+                structure.nameCol = bestNameCol;
+                structure.roleCol = (structure.dataStartCol - bestNameCol >= 2) ? bestNameCol + 1 : bestNameCol;
+            }
+        }
+
+        // Строга перевірка чи це ПІБ працівника, а не посада
+        function isValidName(text) {
+            const t = text.toLowerCase();
+            return text.length >= 3 && 
+                   !t.includes('вакансія') && 
+                   !t.includes('всього') && 
+                   !t.includes('разом') &&
+                   !t.includes('оператор') && 
+                   !t.includes('варник') && 
+                   !t.includes('інженер') && 
+                   !t.includes('механік') && 
+                   !t.includes('контролер') && 
+                   !t.includes('майстер') && 
+                   !t.includes('налагоджувальник') && 
+                   !t.includes('працівник') && 
+                   !t.includes('вантажник') && 
+                   !/^\d+$/.test(text);
+        }
+
+        function extractNameFromRow(row) {
+            if (!row) return '';
+            let name = (row[structure.nameCol] || '').trim();
+            if (isValidName(name)) return name;
+            
+            // Запасний варіант: шукаємо по всіх колонках до початку дат
+            let limitCol = structure.dataStartCol > 0 ? structure.dataStartCol : Math.min(row.length, 5);
+            for (let c = 0; c < limitCol; c++) {
+                let fallback = (row[c] || '').trim();
+                if (isValidName(fallback)) return fallback;
+            }
+            return '';
+        }
+
+        function processData() {
+            analyzeTableStructure();
+            
+            if (structure.dataStartCol === -1 || structure.firstEmployeeRow === -1 || structure.firstEmployeeRow >= rawScheduleData.length) {
+                throw new Error("PARSE_ERROR");
+            }
+
+            let maxCols = 0;
+            if (structure.dateRow !== -1 && rawScheduleData[structure.dateRow]) maxCols = Math.max(maxCols, rawScheduleData[structure.dateRow].length);
+            if (structure.periodRow !== -1 && rawScheduleData[structure.periodRow]) maxCols = Math.max(maxCols, rawScheduleData[structure.periodRow].length);
+            
+            daysMetadata = [];
+            dateGroups = [];
+            let currentGroup = null;
+
+            // Збираємо дати та групуємо колонки
+            for (let c = structure.dataStartCol; c < maxCols; c++) {
+                let dVal = '';
+                if (structure.dateRow !== -1) dVal = (rawScheduleData[structure.dateRow][c] || '').trim();
+                if (!dVal && c > structure.dataStartCol) dVal = daysMetadata[c-1]?.date || ''; 
+
+                let wVal = '';
+                if (structure.weekRow !== -1 && structure.weekRow >= 0) wVal = (rawScheduleData[structure.weekRow][c] || '').trim();
+                if (!wVal && c > structure.dataStartCol) wVal = daysMetadata[c-1]?.weekday || ''; 
+
+                let pVal = '';
+                if (structure.periodRow !== -1) pVal = (rawScheduleData[structure.periodRow][c] || '').trim();
+                
+                let isWeekend = /суб|нед|сб|нд/i.test(wVal);
+
+                daysMetadata[c] = { date: dVal, weekday: wVal, period: pVal, isWeekend: isWeekend };
+
+                if (!currentGroup || currentGroup.date !== dVal) {
+                    if (currentGroup) dateGroups.push(currentGroup);
+                    currentGroup = { date: dVal, weekday: wVal, isWeekend: isWeekend, cols: 1, startIndex: c };
+                } else {
+                    currentGroup.cols++;
+                }
+            }
+            if (currentGroup) dateGroups.push(currentGroup);
+
+            // Збираємо працівників
+            employeesData = [];
+            let lastRole = ''; 
+            
+            for (let r = structure.firstEmployeeRow; r < rawScheduleData.length; r++) {
+                let row = rawScheduleData[r];
+                if (!row) continue;
+
+                let name = extractNameFromRow(row);
+                let role = (row[structure.roleCol] || '').trim();
+
+                // Обробка об'єднаних комірок посади
+                if (role) lastRole = role; 
+                else role = lastRole; 
+
+                if (!name) continue;
+
+                let shifts = [];
+                for(let c = structure.dataStartCol; c < maxCols; c++) {
+                    shifts[c] = (row[c] || '').trim();
+                }
+
+                employeesData.push({ id: r, name: name, role: role, shifts: shifts });
+            }
+        }
+
+        async function fetchScheduleData() {
+            setStatus('syncing', 'Оновлення...');
+            try {
+                const response = await fetch(CSV_URL, { cache: "no-store" });
+                const csvText = await response.text();
+                
+                // Перевірка чи таблиця не закрита доступом
+                if (csvText.trim().toLowerCase().startsWith('<!doctype') || csvText.trim().toLowerCase().startsWith('<html')) {
+                    throw new Error("ACCESS_DENIED");
+                }
+                
+                rawScheduleData = parseCSV(csvText);
+                processData(); 
+
+                updateEmployeeDropdown();
+                renderSchedule();
+                renderFullTable();
+                
+                const now = new Date();
+                lastUpdatedText.textContent = `Оновлено: ${now.toLocaleTimeString('uk-UA', {hour: '2-digit', minute:'2-digit'})}`;
+                setStatus('online', 'Синхронізовано');
+            } catch (error) {
+                console.error("Помилка завантаження:", error);
+                setStatus('error', 'Помилка підключення');
+                
+                let errorMsg = "Не вдалося завантажити дані. Переконайтесь, що є підключення до інтернету.";
+                if (error.message === 'ACCESS_DENIED') {
+                    errorMsg = "❌ Немає доступу до таблиці. Переконайтесь, що у налаштуваннях доступу Google Таблиці вибрано <b>'Усі, хто має посилання - Може переглядати'</b>.";
+                } else if (error.message === 'PARSE_ERROR') {
+                    errorMsg = "⚠️ Структуру таблиці не розпізнано. Перевірте, чи не порушено її формат (повинні бути рядки з датами та День/Ніч).";
+                }
+
+                if (employeesData.length === 0) {
+                    loadingState.classList.add('hidden');
+                    scheduleList.innerHTML = `<div class="text-center p-6 text-red-600 dark:text-red-400 font-medium bg-red-50 dark:bg-red-900/20 rounded-xl border border-red-200 dark:border-red-800/50 m-2 shadow-sm">
+                        ${errorMsg}
+                    </div>`;
+                    document.getElementById('fullTableContainer').innerHTML = scheduleList.innerHTML;
+                }
+            }
+        }
+
+        function setStatus(type, text) {
+            statusDot.className = `status-dot ${type}`;
+            statusText.textContent = text;
+        }
+
+        function updateEmployeeDropdown() {
+            if (employeesData.length === 0) return;
+            
+            const savedEmployee = localStorage.getItem(STORAGE_KEY);
+            employeeSelect.innerHTML = '<option value="">Оберіть зі списку</option>';
+            
+            let employeeFound = false;
+            
+            employeesData.forEach(emp => {
+                const option = document.createElement('option');
+                option.value = emp.id; 
+                option.textContent = emp.name;
+                
+                if (savedEmployee === emp.id.toString() || savedEmployee === emp.name) {
+                    option.selected = true;
+                    employeeFound = true;
+                    localStorage.setItem(STORAGE_KEY, emp.id);
+                }
+                employeeSelect.appendChild(option);
+            });
+
+            if (!employeeFound && employeeSelect.value === "") {
+                loadingState.classList.add('hidden');
+                emptyState.classList.remove('hidden');
+                scheduleList.innerHTML = '';
+            }
+        }
+
+        function formatDateToUkrainian(dateStr, weekdayStr) {
+            if(!dateStr) return '';
+            const parts = dateStr.split(/[\/\.]/);
+            if (parts.length >= 2) {
+                const d = parseInt(parts[0], 10);
+                const m = parseInt(parts[1], 10);
+                const months = ["", "січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"];
+                const monthName = months[m] || '';
+                return `${d} ${monthName} <span class="text-sm opacity-80 ml-1 lowercase">${weekdayStr}</span>`;
+            }
+            return `${dateStr} <span class="text-sm opacity-80 ml-1 lowercase">${weekdayStr}</span>`;
+        }
+
+        // Текстові лейбли для ОСОБИСТОГО ГРАФІКУ
+        function getPersonalShiftLabel(val) {
+            const upper = val.toUpperCase().trim();
+            if (upper === '1') return `<span class="text-emerald-600 dark:text-emerald-400 font-bold">Планова зміна</span>`;
+            if (upper === '2') return `<span class="text-blue-600 dark:text-blue-400 font-bold">Планова нічна зміна</span>`;
+            if (upper === '3') return `<span class="text-indigo-600 dark:text-indigo-400 font-bold">Додаткова зміна</span>`;
+            if (upper === 'В' || upper === 'B') return `<span class="text-amber-600 dark:text-amber-400 font-bold">Відпустка</span>`;
+            if (upper === 'Л' || upper === 'L') return `<span class="text-cyan-600 dark:text-cyan-400 font-bold">Лікарняний</span>`;
+            if (upper === '') return `<span class="text-slate-400 dark:text-slate-500 font-bold text-sm">Вихідний</span>`;
+            return `<span class="text-slate-600 dark:text-slate-400 font-bold">${val}</span>`;
+        }
+
+        // Лейбли для ЗАГАЛЬНОЇ ТАБЛИЦІ
+        function getShiftBadge(val) {
+            const upper = val.toUpperCase().trim();
+            const pad = "px-1 py-0.5 min-w-[1.5rem]";
+            if (upper === 'В' || upper === 'B') return `<span class="bg-yellow-200 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-400 font-bold ${pad} rounded text-sm text-center inline-block">В</span>`;
+            if (upper === 'Л' || upper === 'L') return `<span class="bg-cyan-200 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-400 font-bold ${pad} rounded text-sm text-center inline-block">Л</span>`;
+            if (upper === '1') return `<span class="bg-green-200 text-green-800 dark:bg-green-900/40 dark:text-green-400 font-bold ${pad} rounded text-sm text-center inline-block">1</span>`;
+            if (upper === '2') return `<span class="bg-blue-200 text-blue-800 dark:bg-blue-900/40 dark:text-blue-400 font-bold ${pad} rounded text-sm text-center inline-block">2</span>`;
+            if (upper === '3') return `<span class="bg-indigo-200 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-400 font-bold ${pad} rounded text-sm text-center inline-block">3</span>`;
+            if (upper === '') return '';
+            return `<span class="bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-300 font-bold ${pad} rounded text-sm text-center inline-block">${val}</span>`;
+        }
+
+        function isToday(dateStr) {
+            if (!dateStr) return false;
+            const today = new Date();
+            const d = today.getDate();
+            const m = today.getMonth() + 1;
+            const parts = dateStr.split(/[\/\.]/);
+            if (parts.length >= 2) {
+                return parseInt(parts[0], 10) === d && parseInt(parts[1], 10) === m;
+            }
+            return false;
+        }
+
+        function renderSchedule() {
+            loadingState.classList.add('hidden');
+            const empId = parseInt(employeeSelect.value, 10);
+            const emp = employeesData.find(e => e.id === empId);
+            
+            if (!emp) {
+                emptyState.classList.remove('hidden');
+                scheduleList.innerHTML = '';
+                return;
+            }
+            
+            emptyState.classList.add('hidden');
+            scheduleList.innerHTML = '';
+            
+            let hasShifts = false;
+
+            dateGroups.forEach(g => {
+                let isCurrentDay = isToday(g.date);
+                let weekendBgClass = g.isWeekend && !isCurrentDay ? 'bg-red-50 dark:bg-red-900/10 border-red-100 dark:border-red-900/30' : '';
+
+                let dayShiftsHtml = '';
+                let cardStatusClass = 'status-rest'; // Початково вихідний
+                let allEmpty = true;
+
+                for (let c = g.startIndex; c < g.startIndex + g.cols; c++) {
+                    let meta = daysMetadata[c];
+                    let val = emp.shifts[c];
+                    if (val) allEmpty = false;
+
+                    let upper = val.toUpperCase();
+                    if (['1','2','3'].includes(upper)) { cardStatusClass = 'status-work'; hasShifts = true; }
+                    else if (upper === 'Л' || upper === 'L') { if(cardStatusClass !== 'status-work') cardStatusClass = 'status-sick'; hasShifts = true; }
+                    else if (upper === 'В' || upper === 'B') { if(cardStatusClass === 'status-rest') cardStatusClass = 'status-vacation'; hasShifts = true; }
+
+                    dayShiftsHtml += `
+                        <div class="flex items-center justify-between gap-3 border-b border-gray-100 dark:border-slate-600/50 pb-1.5 last:border-0 last:pb-0 mt-1.5 first:mt-0">
+                            <span class="text-[11px] sm:text-xs text-muted uppercase tracking-wider font-bold w-12 text-right">${meta.period}:</span>
+                            <div class="flex-1 text-right">${getPersonalShiftLabel(val)}</div>
+                        </div>
+                    `;
+                }
+
+                if (allEmpty) cardStatusClass = 'status-rest';
+
+                const formattedDate = formatDateToUkrainian(g.date, g.weekday);
+
+                const card = document.createElement('div');
+                card.className = `shift-card p-4 rounded-xl shadow-sm flex flex-col sm:flex-row justify-between sm:items-center gap-3 ${cardStatusClass} ${isCurrentDay ? 'status-today' : ''} ${weekendBgClass}`;
+
+                card.innerHTML = `
+                    <div class="flex-1">
+                        ${isCurrentDay ? '<span class="inline-block px-2 py-0.5 bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400 text-[10px] font-bold uppercase tracking-wider rounded-full mb-1">Сьогодні</span>' : ''}
+                        <div class="font-bold text-lg text-slate-800 dark:text-slate-100 flex items-baseline gap-1">
+                            ${formattedDate}
+                        </div>
+                    </div>
+                    <div class="flex flex-col gap-1 ${g.isWeekend ? 'bg-white/80' : 'bg-slate-50'} dark:bg-slate-700/50 p-2.5 rounded-lg border border-slate-100 dark:border-slate-600 flex-1 sm:max-w-[220px]">
+                        ${dayShiftsHtml}
+                    </div>
+                `;
+                scheduleList.appendChild(card);
+            });
+
+            if (!hasShifts && dateGroups.length === 0) {
+                scheduleList.innerHTML = `<div class="text-center p-6 text-muted font-medium bg-white dark:bg-slate-700 rounded-xl shadow-sm border border-gray-100 dark:border-slate-600">
+                    Немає даних для цього працівника.
+                </div>`;
+            }
+        }
+
+        // Клік для показу посади
+        window.toggleRole = function(el) {
+            const roleEl = el.querySelector('.role-text');
+            if(roleEl) roleEl.classList.toggle('hidden');
+        };
+
+        function renderFullTable() {
+            const container = document.getElementById('fullTableContainer');
+            
+            if (employeesData.length === 0 || dateGroups.length === 0) {
+                container.innerHTML = `
+                    <div class="text-center p-8 bg-white dark:bg-slate-800 rounded-xl border border-dashed border-gray-300 dark:border-slate-600 m-4 shadow-sm">
+                        <svg class="w-16 h-16 mx-auto text-gray-400 mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        <p class="text-lg font-bold text-slate-700 dark:text-slate-300 mb-2">Немає даних для відображення</p>
+                        <p class="text-muted text-sm max-w-sm mx-auto">Спробуйте оновити дані або перевірте налаштування доступу до вашої Google Таблиці.</p>
+                    </div>`;
+                return;
+            }
+
+            let tableHtml = '<table class="schedule-table">';
+            tableHtml += '<thead>';
+            
+            // 1. Дати (colspan)
+            tableHtml += '<tr><th class="sticky-col-1 border-b-0 pb-1 align-bottom text-sm text-emerald-700 dark:text-emerald-400">Прізвище</th>';
+            dateGroups.forEach(g => {
+                let bgClass = g.isWeekend ? 'weekend-col text-red-600 dark:text-red-400' : '';
+                tableHtml += `<th colspan="${g.cols}" class="text-xs pb-0 text-center border-b border-gray-200 dark:border-slate-600 ${bgClass}">${g.date}</th>`;
+            });
+            tableHtml += '</tr>';
+            
+            // 2. Дні тижня (colspan)
+            tableHtml += '<tr><th class="sticky-col-1 border-b-0 border-t-0 py-0 text-xs text-muted font-normal align-top"></th>';
+            dateGroups.forEach(g => {
+                let bgClass = g.isWeekend ? 'weekend-col text-red-600 dark:text-red-400 font-bold' : 'text-muted font-normal';
+                tableHtml += `<th colspan="${g.cols}" class="text-[10px] py-0 text-center border-b border-gray-200 dark:border-slate-600 ${bgClass}">${g.weekday}</th>`;
+            });
+            tableHtml += '</tr>';
+
+            // 3. Періоди (День/Ніч)
+            tableHtml += '<tr><th class="sticky-col-1 border-t-0"></th>';
+            for (let c = structure.dataStartCol; c < structure.dataStartCol + daysMetadata.length - structure.dataStartCol; c++) {
+                let meta = daysMetadata[c];
+                if (!meta) continue;
+                let bgClass = meta.isWeekend ? 'weekend-col' : '';
+                tableHtml += `<th class="text-[10px] uppercase pt-1 text-slate-500 text-center ${bgClass}">${meta.period}</th>`;
+            }
+            tableHtml += '</tr>';
+            tableHtml += '</thead><tbody>';
+
+            // Тіло таблиці (Працівники)
+            employeesData.forEach(emp => {
+                tableHtml += `<tr>`;
+                tableHtml += `<td class="sticky-col-1 cursor-pointer" onclick="toggleRole(this)" title="Натисніть, щоб побачити посаду">
+                                <div class="font-bold text-slate-800 dark:text-slate-100 text-xs leading-tight select-none">${emp.name}</div>
+                                <div class="role-text hidden text-[9px] text-emerald-600 dark:text-emerald-400 mt-0.5 leading-tight italic select-none border-t border-emerald-100 dark:border-slate-600 pt-0.5">${emp.role || 'Не вказана'}</div>
+                              </td>`;
+                
+                for(let c = structure.dataStartCol; c < structure.dataStartCol + daysMetadata.length - structure.dataStartCol; c++) {
+                    let meta = daysMetadata[c];
+                    if (!meta) continue;
+                    let val = emp.shifts[c];
+                    let bgClass = meta.isWeekend ? 'weekend-col' : '';
+                    tableHtml += `<td class="text-center ${bgClass}">${getShiftBadge(val)}</td>`;
+                }
+                tableHtml += `</tr>`;
+            });
+            
+            tableHtml += '</tbody></table>';
+            container.innerHTML = tableHtml;
+        }
+
+        // --- Tabs ---
+        const tabPersonal = document.getElementById('tabPersonal');
+        const tabFull = document.getElementById('tabFull');
+        const personalView = document.getElementById('personalView');
+        const fullTableView = document.getElementById('fullTableView');
+        const appContainer = document.getElementById('appContainer');
+
+        function switchView(view) {
+            localStorage.setItem('foodline_schedule_view', view);
+            if (view === 'personal') {
+                tabPersonal.className = "flex-1 py-2 text-sm font-bold rounded-md bg-white dark:bg-slate-600 shadow text-emerald-700 dark:text-emerald-400 transition-all";
+                tabFull.className = "flex-1 py-2 text-sm font-bold rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-all";
+                personalView.classList.remove('hidden');
+                fullTableView.classList.add('hidden');
+                appContainer.classList.add('max-w-lg');
+                appContainer.classList.remove('max-w-[100%]', 'sm:px-2', 'px-0');
+            } else {
+                tabFull.className = "flex-1 py-2 text-sm font-bold rounded-md bg-white dark:bg-slate-600 shadow text-emerald-700 dark:text-emerald-400 transition-all";
+                tabPersonal.className = "flex-1 py-2 text-sm font-bold rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-all";
+                personalView.classList.add('hidden');
+                fullTableView.classList.remove('hidden');
+                appContainer.classList.remove('max-w-lg');
+                appContainer.classList.add('max-w-[100%]', 'sm:px-2', 'px-0');
+            }
+        }
+
+        tabPersonal.addEventListener('click', () => switchView('personal'));
+        tabFull.addEventListener('click', () => switchView('full'));
+
+        employeeSelect.addEventListener('change', (e) => {
+            localStorage.setItem(STORAGE_KEY, e.target.value);
+            renderSchedule();
+        });
+
+        document.getElementById('refreshBtn').addEventListener('click', () => {
+            fetchScheduleData();
+            const icon = document.querySelector('#refreshBtn svg');
+            icon.style.transition = 'transform 0.5s ease';
+            icon.style.transform = 'rotate(180deg)';
+            setTimeout(() => { icon.style.transition = 'none'; icon.style.transform = 'rotate(0deg)'; }, 500);
+        });
+
+        const applyTheme = (isDark) => {
+            if (isDark) {
+                document.body.classList.add('dark');
+                document.documentElement.classList.add('dark'); 
+            } else {
+                document.body.classList.remove('dark');
+                document.documentElement.classList.remove('dark');
+            }
+        };
+
+        document.getElementById('themeToggle').addEventListener('click', () => {
+            const isDark = document.body.classList.toggle('dark');
+            document.documentElement.classList.toggle('dark');
+            localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
+        });
+
+        const savedTheme = localStorage.getItem(THEME_KEY);
+        if (savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+            applyTheme(true);
+        } else {
+            applyTheme(false);
+        }
+
+        fetchScheduleData();
+        const savedView = localStorage.getItem('foodline_schedule_view') || 'personal';
+        switchView(savedView);
+        setInterval(fetchScheduleData, UPDATE_INTERVAL_MS);
+
+    </script>
+</body>
+</html>
